@@ -1032,7 +1032,7 @@ function markeer(ri) {
 function markeerWoord(ri, ci) {
   const p = tekstEl.querySelectorAll('.regel')[ri];
   if (!p) return;
-  p.querySelectorAll('.woord').forEach(w => w.classList.toggle('nu', ci >= +w.dataset.start && ci <= +w.dataset.eind));
+  p.querySelectorAll('.woord').forEach(w => w.classList.toggle('nu', ci >= +w.dataset.start && ci < +w.dataset.eind + 1));
 }
 
 /* ---------- voorlezen ---------- */
@@ -1108,38 +1108,43 @@ function regelStarts() {
   huidigeRegels.forEach(r => { starts.push(acc); acc += r.length + 1; });
   return [starts, acc];
 }
+/* begin- en eindtijd (seconden) van elke regel in de opnames, gemeten aan de pauzes */
+const TIJDEN = {"10":[[0,5.07],[5.9,9.89],[10.86,14.31],[14.98,19.3]],"11":[[0,3.94],[4.25,8.0],[8.91,11.54],[11.94,16.7]],"13":[[0,4.78],[5.59,9.61],[10.05,14.95],[15.93,20.9]],"14":[[0,5.23],[5.75,11.44],[11.8,16.23],[16.69,22.2]],"15":[[0,3.7],[4.33,9.61],[10.2,15.03],[15.63,20.1]],"16":[[0,6.02],[6.74,11.01],[12.11,16.55],[17.54,21.6]],"17":[[0,4.25],[4.97,9.47],[10.48,14.15],[14.94,19.7]],"18":[[0,5.55],[6.03,10.52],[11.59,15.32],[15.97,19.8]],"19":[[0,4.26],[4.93,9.3]],"01":[[0,6.13],[6.46,11.33],[11.95,17.29],[18.48,22.3]],"02":[[0,4.64],[5.46,8.79],[9.68,14.16],[14.65,18.9]],"03":[[0,6.09],[6.73,14.01],[14.23,20.12],[21.24,27.4]],"04":[[0,5.01],[5.28,12.78],[13.44,18.17],[18.52,23.6]],"05":[[0,4.66],[5.34,8.29],[9.3,13.26],[13.69,17.6]],"06":[[0,4.57],[4.94,9.98],[11.07,15.31],[16.02,20.7]],"07":[[0,5.46],[6.1,11.09],[12.0,16.94],[17.34,23.1]],"08":[[0,4.71],[4.96,10.4]],"09":[[0,4.77],[5.51,9.55],[10.16,14.67],[15.4,19.6]],"12b":[[0,4.85],[5.85,10.28],[11.05,15.85],[16.34,20.3]],"12a":[[0,5.27],[6.12,10.45],[11.36,15.67],[16.1,19.8]]};
+
 /* speelt (een deel van) de opname van dit couplet en laat de tekst meelopen */
-function speelAudioDeel(t, url, vanFrac, totFrac, klaar, vanTijd) {
-  const [starts, acc] = regelStarts();
+function speelAudioDeel(t, url, id, vanTijd, totTijd, klaar) {
   let gestart = false;
   const begin = () => {
     if (t !== token || gestart) return;
     gestart = true;
     const d = speler.duration;
-    try {
-      if (vanTijd != null) speler.currentTime = vanTijd;
-      else if (d && isFinite(d)) speler.currentTime = Math.max(0, vanFrac * d - .15);
-      else speler.currentTime = 0;
-    } catch (e) {}
+    // regeltijden: gemeten, of anders geschat op basis van de lengte van de regels
+    let tijden = TIJDEN[id];
+    if (!tijden && d && isFinite(d)) {
+      const [starts, acc] = regelStarts();
+      tijden = starts.map((st, k) => [st / acc * d, (starts[k + 1] || acc) / acc * d]);
+    }
+    try { speler.currentTime = Math.max(0, vanTijd || 0); } catch (e) {}
     speler.playbackRate = AUDIO_TEMPI[tempoIdx];
-    speler.play().catch(() => { if (t === token && kanSpreken && totFrac >= 1) { regelIdx = 0; spreekRegel(t); } });
+    speler.play().catch(() => { if (t === token && kanSpreken && totTijd == null) { regelIdx = 0; spreekRegel(t); } });
     let laatste = -1;
     const volg = () => {
       if (t !== token) return;
-      const d = speler.duration;
-      if (d && isFinite(d)) {
-        const frac = speler.currentTime / d;
-        const ch = frac * acc;
-        let ri = 0; starts.forEach((st, k) => { if (ch >= st) ri = k; });
+      const nu = speler.currentTime;
+      if (tijden) {
+        let ri = 0; tijden.forEach((r, k) => { if (nu >= r[0] - .05) ri = k; });
         if (ri !== laatste) { markeer(ri); laatste = ri; }
-        markeerWoord(ri, ch - starts[ri]);
-        if (totFrac < 1 && frac >= totFrac) { speler.pause(); markeer(-1); if (klaar) klaar(); return; }
+        const [s0, s1] = tijden[ri];
+        const len = (huidigeRegels[ri] || '').length;
+        const frac = Math.min(1, Math.max(0, (nu - s0) / Math.max(.1, s1 - s0)));
+        markeerWoord(ri, nu > s1 ? len + 5 : frac * len);
       }
+      if (totTijd != null && nu >= totTijd) { speler.pause(); markeer(-1); if (klaar) klaar(); return; }
       if (!speler.ended) requestAnimationFrame(volg);
     };
     requestAnimationFrame(volg);
   };
-  speler.onended = () => { if (t === token && totFrac >= 1) { markeer(-1); if (klaar) klaar(); } };
+  speler.onended = () => { if (t === token && totTijd == null) { markeer(-1); if (klaar) klaar(); } };
   const abs = new URL(url, location.href).href;
   if (speler.src !== abs) { speler.src = url; speler.load(); }
   if (speler.readyState >= 1) begin();
@@ -1153,11 +1158,11 @@ async function speelCouplet(t) {
     const sleutel = sectie + huidig;
     const vanTijd = (hervat && hervat.sleutel === sleutel) ? hervat.tijd : null;
     hervat = null;
-    speelAudioDeel(t, url, 0, 1, () => {
+    speelAudioDeel(t, url, id, vanTijd, null, () => {
       if (t !== token) return;
       regelIdx = huidigeRegels.length;
       spreekRegel(t);
-    }, vanTijd);
+    });
   } else if (kanSpreken) {
     spreekRegel(t);
   } else {
@@ -1203,14 +1208,21 @@ function spreekRegel(t) {
 }
 function leesEnkeleRegel(ri) {
   const id = audioId();
-  const url = audioCache[id] instanceof Promise ? null : audioCache[id];
   vindAudio(id).then(u => {
     if (!u) return leesEnkeleRegelTTS(ri);
     stopSpreken(); hervat = null;
     const t = token;
-    const [starts, acc] = regelStarts();
     regelIdx = ri;
-    speelAudioDeel(t, u, starts[ri] / acc, (starts[ri + 1] || acc) / acc, () => markeer(-1));
+    const go = () => {
+      let tijden = TIJDEN[id];
+      const d = speler.duration;
+      if (!tijden) { const [starts, acc] = regelStarts(); tijden = starts.map((st, k) => [st / acc * d, (starts[k + 1] || acc) / acc * d]); }
+      speelAudioDeel(t, u, id, Math.max(0, tijden[ri][0] - .1), tijden[ri][1] + .15, () => markeer(-1));
+      hervat = {sleutel: sectie + huidig, tijd: Math.max(0, tijden[ri][0] - .1)};
+    };
+    if (TIJDEN[id]) go();
+    else { const abs = new URL(u, location.href).href; if (speler.src !== abs) { speler.src = u; speler.load(); }
+           if (speler.readyState >= 1) go(); else speler.addEventListener('loadedmetadata', go, {once:true}); }
   });
 }
 function leesEnkeleRegelTTS(ri) {
