@@ -258,6 +258,8 @@ button{font-family:inherit; cursor:pointer}
 #start p{font-size:18px; opacity:.9; line-height:1.5}
 #start svg{width:min(70vw,260px)}
 #start .knop{flex:none; padding:0 30px; font-size:22px; min-height:68px}
+#stilKnop{background:none; border:none; color:#fff; opacity:.85; font-size:17px; text-decoration:underline; text-underline-offset:4px; padding:8px 12px}
+@media (min-width:700px){#stilKnop{font-size:21px}}
 .envelop{animation:envelop 1.2s ease-in-out infinite; transform-origin:50% 80%}
 @keyframes envelop{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg) translateY(-6px)}}
 </style>
@@ -280,6 +282,7 @@ button{font-family:inherit; cursor:pointer}
   <h1>Er is post voor Mijs!</h1>
   <p>🔊 Zet het geluid van je telefoon aan.<br>De Sint gaat zijn gedicht voorlezen.</p>
   <button class="knop hoofd" id="startKnop">▶&nbsp; Open je gedicht</button>
+  <button id="stilKnop">🔇 liever zonder geluid lezen</button>
 </div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -1166,7 +1169,9 @@ async function speelCouplet(t) {
   }
 }
 
+let stil = false;   // "zonder geluid lezen"
 function start() {
+  stil = false;
   speelt = true; aanEinde = false; token++;
   updateKnop();
   speelCouplet(token);
@@ -1233,6 +1238,7 @@ function leesEnkeleRegelTTS(ri) {
   setTimeout(() => speechSynthesis.speak(u), 60);
 }
 function zeg(tekst, id) {
+  if (stil) return;
   stopSpreken(); hervat = null;
   const t = token;
   vindAudio(id).then(url => {
@@ -1248,7 +1254,7 @@ function speelSectie(id) {
   $('menu').classList.remove('aan');
   sectie = id; aanEinde = false;
   toonCouplet(0); regelIdx = 0;
-  setTimeout(start, 250);
+  if (!stil) setTimeout(start, 250);
 }
 function menuTekst() {
   if (open.size === 0) return ['Welk nummer kies jij als eerste?', 'Welk pakje kies jij als eerste? Nummer één, twee, of drie?', 'menu1'];
@@ -1310,6 +1316,12 @@ $('startKnop').addEventListener('click', () => {
   speler.src = STIL; speler.play().catch(() => {});   // geluid ontgrendelen (iPhone/iPad)
   regelIdx = 0;
   setTimeout(start, 120);
+});
+$('stilKnop').addEventListener('click', () => {
+  $('start').style.display = 'none';
+  speler.src = STIL; speler.play().catch(() => {});   // zodat tikken op een zin later wel geluid geeft
+  stil = true; regelIdx = 0;
+  updateKnop();
 });
 
 toonCouplet(0);
