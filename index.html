@@ -1132,12 +1132,8 @@ function speelAudioDeel(t, url, id, vanTijd, totTijd, klaar) {
       if (t !== token) return;
       const nu = speler.currentTime;
       if (tijden) {
-        let ri = 0; tijden.forEach((r, k) => { if (nu >= r[0] - .05) ri = k; });
+        let ri = 0; tijden.forEach((r, k) => { if (nu >= r[0] + .15) ri = k; });
         if (ri !== laatste) { markeer(ri); laatste = ri; }
-        const [s0, s1] = tijden[ri];
-        const len = (huidigeRegels[ri] || '').length;
-        const frac = Math.min(1, Math.max(0, (nu - s0) / Math.max(.1, s1 - s0)));
-        markeerWoord(ri, nu > s1 ? len + 5 : frac * len);
       }
       if (totTijd != null && nu >= totTijd) { speler.pause(); markeer(-1); if (klaar) klaar(); return; }
       if (!speler.ended) requestAnimationFrame(volg);
